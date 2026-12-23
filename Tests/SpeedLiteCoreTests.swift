@@ -121,7 +121,7 @@ final class PlacementTests: XCTestCase {
     let screen = CGRect(x: -1440, y: -80, width: 1392, height: 880)
     private var middle: CGPoint { CGPoint(x: screen.midX, y: screen.midY) }
 
-    func testStripGroupsAreAdjacentAndGrowUpOrRight() {
+    func testStripGroupsGrowUpOrRightWithOneEmptySlotBetweenThem() {
         for vertical in [true, false] {
             let size = StripLayout.size
             let bounds = CGRect(origin: .zero, size: vertical ? CGSize(width: size.height, height: size.width) : size)
@@ -135,10 +135,19 @@ final class PlacementTests: XCTestCase {
                 }
                 cells += group
             }
+            let gap = StripLayout.separator(vertical: vertical)
+            XCTAssertEqual(cells.count, 2 * MeterScale.count)
+            XCTAssertTrue(cells.allSatisfy { !$0.intersects(gap) })
             if vertical {
-                XCTAssertEqual(cells.last!.minY - cells.first!.maxY, 1)
+                XCTAssertEqual(gap.midY, bounds.midY)
+                XCTAssertEqual(gap.height, cells[0].height + 2)
+                XCTAssertEqual(cells.first!.maxY, gap.minY)
+                XCTAssertEqual(cells.last!.minY, gap.maxY)
             } else {
-                XCTAssertEqual(cells[MeterScale.count].minX - cells[MeterScale.count - 1].maxX, 1)
+                XCTAssertEqual(gap.midX, bounds.midX)
+                XCTAssertEqual(gap.width, cells[0].width + 2)
+                XCTAssertEqual(cells[MeterScale.count - 1].maxX, gap.minX)
+                XCTAssertEqual(cells[MeterScale.count].minX, gap.maxX)
             }
         }
     }

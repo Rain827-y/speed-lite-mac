@@ -3,6 +3,23 @@ import AppKit
 enum Palette {
     static let up = NSColor(srgbRed: 0.33, green: 0.91, blue: 0.73, alpha: 1)
     static let down = NSColor(srgbRed: 0.37, green: 0.75, blue: 1, alpha: 1)
+
+    // Fixed colors from the bottom of each vertical bank (left on a horizontal strip).
+    static let uploadSpectrum = [
+        0x00C8FF, 0x00F3FF, 0x00FCE8, 0x00FAB5, 0x00F979,
+        0x23EA77, 0x7ED671, 0xB7A248, 0xDF6F29, 0xF3360C
+    ].map(rgb)
+
+    static let downloadSpectrum = [
+        0xFFD8EF, 0xE0C6FF, 0xA4CFFF, 0x5ADDFF, 0x12ECFA,
+        0x8DF5C5, 0xFFF88C, 0xFFDE32, 0xFF9416, 0xFF2310
+    ].map(rgb)
+
+    private static func rgb(_ rgb: Int) -> NSColor {
+        NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                green: CGFloat((rgb >> 8) & 0xff) / 255,
+                blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+    }
 }
 
 final class OverlayPanel: NSPanel {
@@ -62,8 +79,11 @@ final class MeterView: NSView {
     private var dragging = false
     private var uploadScale = MeterScale()
     private var downloadScale = MeterScale()
+    private var glowTimer: Timer?
+    private var glowPhase: CGFloat = 0
     var edge: Edge? {
         didSet {
+            configureGlowTimer()
             needsDisplay = true
             updateLabel()
         }
@@ -73,6 +93,7 @@ final class MeterView: NSView {
         didSet {
             uploadScale.update(rate.up)
             downloadScale.update(rate.down)
+            configureGlowTimer()
             needsDisplay = true
             updateLabel()
         }
@@ -81,6 +102,29 @@ final class MeterView: NSView {
     override var isFlipped: Bool { true }
     override var allowsVibrancy: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    deinit {
+        glowTimer?.invalidate()
+    }
+
+    private func configureGlowTimer() {
+        guard edge != nil, window?.isVisible == true, uploadScale.litCells > 0 || downloadScale.litCells > 0 else {
+            glowTimer?.invalidate()
+            glowTimer = nil
+            return
+        }
+        guard glowTimer == nil else { return }
+        // A 15 Hz pulse is enough for a soft LED glow and keeps the utility
+        // lightweight while the meter is docked.
+        let timer = Timer(timeInterval: 1.0 / 15.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.glowPhase += 0.12
+            self.needsDisplay = true
+        }
+        timer.tolerance = 0.02
+        RunLoop.main.add(timer, forMode: .common)
+        glowTimer = timer
+    }
 
     private func updateLabel() {
         let label = "上行 \(SpeedText(rate.up).full)，下行 \(SpeedText(rate.down).full)"
@@ -153,16 +197,73 @@ final class MeterView: NSView {
     }
 
     private func drawStrip(vertical: Bool) {
-        for upload in [true, false] {
-            let color = upload ? Palette.up : Palette.down
-            let level = upload ? uploadScale.litCells : downloadScale.litCells
-            for index in 0..<MeterScale.count {
-                let cell = StripLayout.cell(index, upload: upload, vertical: vertical)
-                (index < level ? color : color.withAlphaComponent(0.18)).setFill()
-                NSBezierPath(roundedRect: cell, xRadius: 1, yRadius: 1).fill()
+        let well = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3)
+        NSColor.black.withAlphaComponent(0.62).setFill()
+        well.fill()
+        NSColor.white.withAlphaComponent(0.13).setStroke()
+        well.lineWidth = 0.55
+        well.stroke()
+
+        drawBank(upload: true, level: uploadScale.litCells, vertical: vertical)
+        drawBank(upload: false, level: downloadScale.litCells, vertical: vertical)
+        // Paint last so the glow can never light the empty slot.
+        NSColor.black.setFill()
+        StripLayout.separator(vertical: vertical).fill()
+    }
+
+    private func drawBank(upload: Bool, level: Int, vertical: Bool) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let lenses = upload ? Self.uploadLenses : Self.downloadLenses
+        let pulse = 0.5 + 0.5 * sin(glowPhase + (upload ? 0 : 0.7))
+        for index in 0..<level {
+            let cell = StripLayout.cell(index, upload: upload, vertical: vertical)
+            let halo = lenses[index].halo
+            let peak = index == level - 1
+            context.saveGState()
+            context.setAlpha(peak ? 0.36 + 0.09 * pulse : 0.28)
+            context.translateBy(x: cell.midX, y: cell.midY)
+            let length = max(cell.width, cell.height) / 2 + 1.5
+            let breadth = min(cell.width, cell.height) / 2 + 1
+            context.scaleBy(x: vertical ? length : breadth, y: vertical ? breadth : length)
+            halo.draw(fromCenter: .zero, radius: 0, toCenter: .zero, radius: 1, options: [])
+            context.restoreGState()
+        }
+        // Keep the separators nearly black while leaving the side glow visible.
+        let first = StripLayout.cell(0, upload: upload, vertical: vertical)
+        let last = StripLayout.cell(MeterScale.count - 1, upload: upload, vertical: vertical)
+        NSColor.black.withAlphaComponent(0.83).setFill()
+        first.union(last).fill()
+        for (index, lens) in lenses.enumerated() {
+            let cell = StripLayout.cell(index, upload: upload, vertical: vertical)
+            let face = NSBezierPath(roundedRect: cell, xRadius: 0.45, yRadius: 0.45)
+            if index < level {
+                lens.glass.draw(in: face, angle: vertical ? 0 : 90)
+            } else {
+                Self.unlitCell.setFill()
+                face.fill()
             }
         }
     }
+
+    // A fixed neutral gray keeps every unlit position countable, even at night.
+    private static let unlitCell = NSColor(srgbRed: 0.24, green: 0.27, blue: 0.32, alpha: 1)
+
+    private struct Lens {
+        let glass: NSGradient
+        let halo: NSGradient
+
+        init(_ color: NSColor) {
+            let rim = color.blended(withFraction: 0.21, of: .black) ?? color
+            let center = color.blended(withFraction: 0.23, of: .white) ?? color
+            glass = NSGradient(colors: [rim, color, center, color, rim])!
+            halo = NSGradient(colors: [color, color.withAlphaComponent(0.78),
+                                       color.withAlphaComponent(0)], atLocations: [0, 0.50, 1],
+                              colorSpace: .sRGB)!
+        }
+    }
+
+    private static let uploadLenses = Palette.uploadSpectrum.map(Lens.init)
+    private static let downloadLenses = Palette.downloadSpectrum.map(Lens.init)
 
     static func arrow(at center: CGPoint, up: Bool, size: CGFloat, color: NSColor) {
         let path = NSBezierPath()

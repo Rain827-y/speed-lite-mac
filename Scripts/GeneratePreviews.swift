@@ -27,9 +27,27 @@ struct GeneratePreviews {
         }
         try render("Docked", size: CGSize(width: 260, height: 126)) { rect in
             wallpaper(rect, colors: [0x1b4760, 0x317e97, 0x8cd9bb, 0x51b6ae, 0x15678c])
-            let speed = Rate(up: 10e6, down: 60e6)
-            meter(at: CGPoint(x: rect.midX, y: rect.maxY - Placement.stripSize.height / 2), edge: .bottom, rate: speed)
-            meter(at: CGPoint(x: rect.maxX - Placement.stripSize.height / 2, y: rect.midY), edge: .right, rate: speed)
+            let inset = Placement.stripSize.height / 2
+            meter(at: CGPoint(x: rect.midX, y: rect.maxY - inset), edge: .bottom, rate: Rate(up: 30e6, down: 80e6))
+            meter(at: CGPoint(x: rect.maxX - inset, y: rect.midY), edge: .right, rate: Rate(up: 100e6, down: 100e6))
+        }
+        try render("Meters", size: CGSize(width: 920, height: 292)) { rect in
+            wallpaper(rect, colors: [0x07192a, 0x123755, 0x155667, 0x185576, 0x172d55])
+            let speeds: [Double] = [0, 8_000, 10e6, 30e6, 60e6, 80e6, 100e6]
+            let width = (rect.width - 52) / CGFloat(speeds.count)
+            for (index, speed) in speeds.enumerated() {
+                let x = 26 + (CGFloat(index) + 0.5) * width
+                // Enlarge the actual strip so the unlit cells and center gap stay visible on GitHub.
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current?.cgContext.scaleBy(x: 2, y: 2)
+                meter(at: CGPoint(x: x / 2, y: 59), edge: .right, rate: Rate(up: speed, down: speed))
+                NSGraphicsContext.restoreGraphicsState()
+
+                var scale = MeterScale()
+                scale.update(speed)
+                label(SpeedText(speed).full, x: x, y: 224, size: 17, weight: .semibold)
+                label("\(scale.litCells) 格", x: x, y: 249, size: 14, weight: .medium, opacity: 0.74)
+            }
         }
         try render("MenuBar", size: CGSize(width: 260, height: 126)) { rect in
             wallpaper(rect, colors: [0x192c64, 0x5e65b6, 0xd1b9e8, 0x858acc, 0x515eb8])
@@ -152,9 +170,9 @@ struct GeneratePreviews {
         }
     }
 
-    static func label(_ text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: NSFont.Weight) {
+    static func label(_ text: String, x: CGFloat, y: CGFloat, size: CGFloat, weight: NSFont.Weight, opacity: CGFloat = 1) {
         let font = NSFont.systemFont(ofSize: size, weight: weight)
-        let title = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let title = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(opacity)])
         title.draw(at: CGPoint(x: x - title.size().width / 2, y: y))
     }
 

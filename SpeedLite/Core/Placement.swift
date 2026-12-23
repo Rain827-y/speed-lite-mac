@@ -27,11 +27,19 @@ enum Edge: String, CaseIterable {
 enum StripLayout {
     private static let pitch: CGFloat = 4
     private static let padding: CGFloat = 5
-    static let size = CGSize(width: padding * 2 + CGFloat(2 * MeterScale.count) * pitch - 1, height: 15)
+    // One unused slot between the two banks, including the normal spacing on either side.
+    private static let downloadStart = MeterScale.count + 1
+    static let size = CGSize(width: padding * 2 + CGFloat(downloadStart + MeterScale.count) * pitch - 1, height: 15)
+
+    static func separator(vertical: Bool) -> CGRect {
+        let start = padding + CGFloat(MeterScale.count) * pitch - 1
+        return vertical ? CGRect(x: 2, y: start, width: size.height - 4, height: pitch + 1)
+                        : CGRect(x: start, y: 2, width: pitch + 1, height: size.height - 4)
+    }
 
     // The view is flipped, so the bottom cell has the largest y in each group.
     static func cell(_ index: Int, upload: Bool, vertical: Bool) -> CGRect {
-        let start = upload ? 0 : MeterScale.count
+        let start = upload ? 0 : downloadStart
         let slot = start + (vertical ? MeterScale.count - 1 - index : index)
         let along = padding + CGFloat(slot) * pitch
         return vertical ? CGRect(x: 3, y: along, width: size.height - 6, height: pitch - 1)
